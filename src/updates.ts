@@ -27,7 +27,10 @@ export async function getLatestVersion() {
 }
 
 export async function checkForUpdates(): Promise<boolean> {
-  if (getEnvBool('PROMPTFOO_DISABLE_UPDATE')) {
+  // FORK: default-deny. This GETs https://api.promptfoo.dev/api/latestVersion on CLI runs,
+  // which is a phone-home even though it carries no payload. Opt in explicitly with
+  // PROMPTFOO_DISABLE_UPDATE=false.
+  if (getEnvBool('PROMPTFOO_DISABLE_UPDATE', true)) {
     return false;
   }
 
@@ -98,7 +101,8 @@ export async function getModelAuditCurrentVersion(): Promise<string | null> {
 }
 
 export async function checkModelAuditUpdates(): Promise<boolean> {
-  if (getEnvBool('PROMPTFOO_DISABLE_UPDATE')) {
+  // FORK: default-deny, same as checkForUpdates. This one reaches pypi.org.
+  if (getEnvBool('PROMPTFOO_DISABLE_UPDATE', true)) {
     return false;
   }
 

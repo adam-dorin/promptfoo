@@ -170,13 +170,12 @@ export default {
   },
   define: {
     'import.meta.env.VITE_PROMPTFOO_VERSION': JSON.stringify(packageJson.version),
-    'import.meta.env.VITE_PROMPTFOO_DISABLE_TELEMETRY': JSON.stringify(
-      process.env.PROMPTFOO_DISABLE_TELEMETRY || 'false',
-    ),
-    'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(process.env.PROMPTFOO_POSTHOG_KEY || ''),
-    'import.meta.env.VITE_POSTHOG_HOST': JSON.stringify(
-      process.env.PROMPTFOO_POSTHOG_HOST || 'https://a.promptfoo.app',
-    ),
+    // FORK: hard-off, and no analytics host is baked into the bundle. These were the
+    // build-time switches that made runtime PROMPTFOO_DISABLE_TELEMETRY ineffective in the
+    // published build; they are now constants rather than env-driven.
+    'import.meta.env.VITE_PROMPTFOO_DISABLE_TELEMETRY': JSON.stringify('true'),
+    'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(''),
+    'import.meta.env.VITE_POSTHOG_HOST': JSON.stringify(''),
     'import.meta.env.VITE_PUBLIC_BASENAME': JSON.stringify(process.env.VITE_PUBLIC_BASENAME || ''),
   },
 };

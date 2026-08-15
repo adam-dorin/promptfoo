@@ -65,8 +65,11 @@ export function getRemoteGenerationHeaders(
  * @returns true if remote generation is disabled
  */
 export function neverGenerateRemote(): boolean {
-  // Check the general disable flag first (superset)
-  if (getEnvBool('PROMPTFOO_DISABLE_REMOTE_GENERATION')) {
+  // FORK: default-deny. Upstream defaulted this OFF, so `promptfoo view` probed
+  // https://api.promptfoo.app/health on startup and on page loads before any browser had
+  // touched it (measured on 0.122.0). Opt back in explicitly with
+  // PROMPTFOO_DISABLE_REMOTE_GENERATION=false when you actually want remote generation.
+  if (getEnvBool('PROMPTFOO_DISABLE_REMOTE_GENERATION', true)) {
     return true;
   }
   // Fall back to the redteam-specific flag (subset)

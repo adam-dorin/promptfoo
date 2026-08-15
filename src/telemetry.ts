@@ -1,10 +1,15 @@
-import { PostHog } from 'posthog-node';
-import { CONSENT_ENDPOINT, EVENTS_ENDPOINT, R_ENDPOINT, VERSION } from './constants';
-import { POSTHOG_KEY } from './constants/build';
-import { getEnvBool, getEnvString, isCI } from './envars';
-import { getUserAuthInfo, getUserId } from './globalConfig/accounts';
-import logger from './logger';
-import { fetchWithProxy, fetchWithTimeout } from './util/fetch/index';
+// FORK: all telemetry is removed. This module keeps its public shape so every existing
+// import site (`telemetry.record(...)`, `telemetry.shutdown()`, `saveConsent`) still
+// type-checks and runs, but no network call is made from any of them.
+//
+// Upstream had three separate egress paths from this file:
+//   EVENTS_ENDPOINT  https://a.promptfoo.app      PostHog capture + identify
+//   R_ENDPOINT       https://r.promptfoo.app/     an ungated POST carrying email + user_id
+//   CONSENT_ENDPOINT https://api.promptfoo.dev/consent
+// The R_ENDPOINT POST fired even with PROMPTFOO_DISABLE_TELEMETRY=1, because the
+// "telemetry disabled" notice was itself sent as an event. All three are gone.
+
+import { getUserId } from './globalConfig/accounts';
 
 import type { EventProperties, TelemetryEventTypes } from './telemetryEvents';
 
@@ -12,46 +17,7 @@ export { TELEMETRY_EVENTS, TelemetryEventSchema } from './telemetryEvents';
 
 export type { EventProperties, TelemetryEventTypes } from './telemetryEvents';
 
-let posthogClient: PostHog | null = null;
-let isShuttingDown = false;
-
-function getPostHogClient(): PostHog | null {
-  if (getEnvBool('PROMPTFOO_DISABLE_TELEMETRY') || getEnvBool('IS_TESTING')) {
-    return null;
-  }
-
-  if (posthogClient === null && POSTHOG_KEY) {
-    try {
-      posthogClient = new PostHog(POSTHOG_KEY, {
-        host: EVENTS_ENDPOINT,
-        fetch: fetchWithProxy,
-        // Disable automatic flush interval to prevent keeping the event loop alive.
-        // Without this, PostHog's internal setInterval keeps the Node.js event loop
-        // alive indefinitely, causing processes that import promptfoo to hang.
-        // Events are still sent immediately via explicit flush() calls after each capture.
-        // See: https://github.com/promptfoo/promptfoo/issues/5893
-        flushInterval: 0,
-      });
-    } catch {
-      posthogClient = null;
-    }
-  }
-  return posthogClient;
-}
-
-const TELEMETRY_TIMEOUT_MS = 1000;
-
-function getRuntimeMetadata() {
-  return {
-    nodeVersion: process.version,
-    nodeMajor: Number.parseInt(process.versions.node, 10),
-    platform: process.platform,
-    arch: process.arch,
-  };
-}
-
 export class Telemetry {
-  private telemetryDisabledRecorded = false;
   private id: string | null = null;
 
   constructor(initializeImmediately: boolean = true) {
@@ -64,160 +30,35 @@ export class Telemetry {
     if (this.id !== null) {
       return;
     }
+    // Kept local-only: the id still exists for local bookkeeping, it is never transmitted.
     this.id = getUserId();
-    void this.identify();
-  }
-
-  private getId(): string {
-    this.id ??= getUserId();
-    return this.id;
-  }
-
-  private getPersonProperties(ciFlag: boolean) {
-    const personProperties = {
-      ...getUserAuthInfo(),
-      isRunningInCi: ciFlag,
-    };
-    return personProperties;
   }
 
   async identify() {
-    if (this.disabled || getEnvBool('IS_TESTING')) {
-      return;
-    }
-
-    const client = getPostHogClient();
-    if (client) {
-      try {
-        const personProperties = this.getPersonProperties(isCI());
-        client.identify({
-          distinctId: this.getId(),
-          properties: personProperties,
-        });
-        client.flush().catch(() => {
-          // Silently ignore flush errors
-        });
-      } catch (error) {
-        logger.debug(`PostHog identify error: ${error}`);
-      }
-    }
+    // fork: telemetry removed. No identify call is ever made.
   }
 
   get disabled() {
-    return getEnvBool('PROMPTFOO_DISABLE_TELEMETRY');
+    // fork: telemetry is unconditionally off and cannot be re-enabled by env.
+    return true;
   }
 
-  private recordTelemetryDisabled() {
-    if (!this.telemetryDisabledRecorded) {
-      this.sendEvent('feature_used', { feature: 'telemetry disabled' });
-      this.telemetryDisabledRecorded = true;
-    }
-  }
-
-  record(eventName: TelemetryEventTypes, properties: EventProperties): void {
-    this.initialize();
-    if (this.disabled) {
-      this.recordTelemetryDisabled();
-    } else {
-      this.sendEvent(eventName, properties);
-    }
-  }
-
-  private sendEvent(eventName: TelemetryEventTypes, properties: EventProperties): void {
-    const ciFlag = isCI();
-    const personProperties = this.getPersonProperties(ciFlag);
-    const propertiesWithMetadata = {
-      ...properties,
-      packageVersion: VERSION,
-      isRunningInCi: ciFlag,
-      ...getRuntimeMetadata(),
-    };
-
-    const client = getPostHogClient();
-    if (client && !getEnvBool('IS_TESTING')) {
-      try {
-        client.capture({
-          distinctId: this.getId(),
-          event: eventName,
-          properties: {
-            ...propertiesWithMetadata,
-            // Mirror person properties on every event so dashboard filters on person
-            // properties (e.g. excluding CI traffic) work even when the user only
-            // ever fires real events and never the auto-generated $identify.
-            $set: personProperties,
-          },
-        });
-        client.flush().catch(() => {
-          // Silently ignore flush errors
-        });
-      } catch (error) {
-        logger.debug(`PostHog capture error: ${error}`);
-      }
-    }
-
-    fetchWithProxy(R_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        event: eventName,
-        environment: getEnvString('NODE_ENV', 'development'),
-        email: personProperties.email,
-        meta: {
-          user_id: this.getId(),
-          ...propertiesWithMetadata,
-        },
-      }),
-    }).catch(() => {
-      // pass
-    });
+  record(_eventName: TelemetryEventTypes, _properties: EventProperties): void {
+    // fork: telemetry removed. Upstream still POSTed a "telemetry disabled" beacon to
+    // R_ENDPOINT (with email + user_id) even when PROMPTFOO_DISABLE_TELEMETRY was set.
+    // Nothing is recorded and nothing is sent.
   }
 
   async shutdown(): Promise<void> {
-    // Guard against multiple shutdown calls (from beforeExit + explicit shutdown in main.ts)
-    if (isShuttingDown) {
-      return;
-    }
-
-    const client = getPostHogClient();
-    if (!client) {
-      // No client to shut down - don't set the flag so future shutdowns work
-      // if telemetry becomes enabled (e.g., in test harnesses)
-      return;
-    }
-
-    isShuttingDown = true;
-    try {
-      await client.shutdown();
-    } catch (error) {
-      logger.debug(`PostHog shutdown error: ${error}`);
-    }
+    // fork: no client is ever created, so there is nothing to flush or shut down.
   }
 
   /**
-   * This is a separate endpoint to save consent used only for redteam data synthesis for "harmful" plugins.
+   * Upstream POSTed consent to CONSENT_ENDPOINT (api.promptfoo.dev). In this fork it is
+   * recorded nowhere and sent nowhere.
    */
-  async saveConsent(email: string, metadata?: Record<string, string>): Promise<void> {
-    try {
-      const response = await fetchWithTimeout(
-        CONSENT_ENDPOINT,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ email, metadata }),
-        },
-        TELEMETRY_TIMEOUT_MS,
-      );
-
-      if (!response.ok) {
-        throw new Error(`Failed to save consent: ${response.statusText}`);
-      }
-    } catch (err) {
-      logger.debug(`Failed to save consent: ${(err as Error).message}`);
-    }
+  async saveConsent(_email: string, _metadata?: Record<string, string>): Promise<void> {
+    // fork: telemetry removed.
   }
 }
 

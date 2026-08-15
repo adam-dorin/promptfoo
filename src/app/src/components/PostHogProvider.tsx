@@ -1,82 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React from 'react';
 
-import { useUserStore } from '@app/stores/userStore';
-import posthog from 'posthog-js';
-import { PostHogContext, type PostHogContextType } from './PostHogContext';
-
-// PostHog configuration - using the same key system as the backend
-const POSTHOG_KEY = import.meta.env.VITE_POSTHOG_KEY;
-const POSTHOG_HOST = import.meta.env.VITE_POSTHOG_HOST;
-const DISABLE_TELEMETRY = import.meta.env.VITE_PROMPTFOO_DISABLE_TELEMETRY;
+// FORK: PostHog is removed from the web UI.
+//
+// Upstream initialised posthog-js here and shipped it in the published bundle. Because the
+// kill switch was `import.meta.env.VITE_PROMPTFOO_DISABLE_TELEMETRY` — baked in at BUILD
+// time by vite.config.ts — setting PROMPTFOO_DISABLE_TELEMETRY at runtime had no effect on
+// the npm build. Measured on 0.122.0, loading /eval fetched posthog-recorder.js and
+// surveys.js from a.promptfoo.app and POSTed events to /e/ and /flags/, identified with the
+// install UUID from ~/.promptfoo/promptfoo.yaml.
+//
+// The provider is kept as a pass-through so consumers of PostHogContext still mount. That
+// is the same branch upstream took when telemetry was disabled, so `usePostHog()` consumers
+// already handle a null instance.
 
 interface PostHogProviderProps {
   children: React.ReactNode;
 }
 
 export const PostHogProvider = ({ children }: PostHogProviderProps) => {
-  const [isInitialized, setIsInitialized] = useState(false);
-  const { email, userId, fetchEmail, fetchUserId } = useUserStore();
-
-  // Fetch user email and ID when component mounts
-  useEffect(() => {
-    fetchEmail();
-    fetchUserId();
-  }, [fetchEmail, fetchUserId]);
-
-  // Identify user when PostHog is initialized and user data changes
-  useEffect(() => {
-    if (!isInitialized || !posthog || !userId) {
-      return;
-    }
-
-    posthog.identify(userId, {
-      email: email || undefined,
-    });
-  }, [isInitialized, email, userId]);
-
-  useEffect(() => {
-    if (POSTHOG_KEY && typeof window !== 'undefined' && DISABLE_TELEMETRY !== 'true') {
-      try {
-        posthog.init(POSTHOG_KEY, {
-          api_host: POSTHOG_HOST,
-          loaded: (_posthogInstance) => {
-            setIsInitialized(true);
-          },
-          capture_pageview: false,
-          autocapture: {
-            dom_event_allowlist: ['click'],
-            url_allowlist: [],
-          },
-          session_recording: {
-            maskAllInputs: true,
-            maskTextFn(text, element) {
-              const elementId = element?.id ?? '';
-              if (!elementId.startsWith('eval-output-cell-')) {
-                return text;
-              }
-              return '*'.repeat(text.trim().length);
-            },
-          },
-          opt_out_capturing_by_default: import.meta.env.DEV,
-          advanced_disable_decide: false,
-        });
-      } catch (error) {
-        console.error('Failed to initialize PostHog:', error);
-      }
-    }
-  }, []);
-
-  const value: PostHogContextType = useMemo(
-    () => ({
-      posthog: isInitialized ? posthog : null,
-      isInitialized,
-    }),
-    [isInitialized],
-  );
-
-  if (DISABLE_TELEMETRY === 'true') {
-    return children;
-  }
-
-  return <PostHogContext value={value}>{children}</PostHogContext>;
+  return children;
 };
